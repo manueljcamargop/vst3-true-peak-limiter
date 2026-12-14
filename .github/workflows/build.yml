@@ -1,0 +1,42 @@
+name: Build VST3 & Run DSP Tests
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest, macos-latest ]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfreetype6-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libgl1-mesa-dev libfontconfig1-dev libxcomposite-dev
+
+      - name: Configure CMake
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build VST3 and Tests
+        run: cmake --build build --config Release --parallel
+
+      - name: Run DSP Unit Tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Upload VST3 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ApexLimiter-VST3-${{ runner.os }}
+          path: build/ApexLimiter_artefacts/Release/VST3/Apex Limiter.vst3
+          if-no-files-found: error
