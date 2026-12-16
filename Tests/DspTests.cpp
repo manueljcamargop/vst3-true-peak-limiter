@@ -95,6 +95,45 @@ void testLufsReset()
 
     std::cout << "[PASS] testLufsReset\n";
 }
+
+void testAutoReleaseAndLookahead()
+{
+    apex::dsp::LimiterEngine limiter;
+    limiter.prepare(kSampleRate, 2);
+    limiter.setInputGainDb(6.0f);
+    limiter.setCeilingDb(-1.0f);
+    limiter.setLookaheadMs(8.0f);
+    limiter.setReleaseMs(80.0f);
+    limiter.setAutoRelease(true);
+
+    const std::size_t expectedLatency = static_cast<std::size_t>(std::round(8.0 * 0.001 * kSampleRate));
+    assert(limiter.getLatencySamples() == expectedLatency);
+
+    const float ceilingLinear = apex::dsp::LimiterEngine::dbToLinear(-1.0f);
+    const std::size_t numSamples = 4800;
+    std::vector<float> left(numSamples), right(numSamples);
+    for (std::size_t i = 0; i < numSamples; ++i)
+    {
+        const float s = 0.9f * std::sin(2.0 * kPi * 1000.0 * static_cast<double>(i) / kSampleRate);
+        left[i] = s;
+        right[i] = -s;
+    }
+
+    float* ptrs[2] = { left.data(), right.data() };
+    limiter.process(ptrs, 2, numSamples);
+
+    float maxOut = 0.0f;
+    for (std::size_t i = 0; i < numSamples; ++i)
+    {
+        assert(std::isfinite(left[i]) && std::isfinite(right[i]));
+        maxOut = std::max(maxOut, std::max(std::abs(left[i]), std::abs(right[i])));
+    }
+    assert(maxOut <= ceilingLinear + 1e-5f);
+
+    limiter.reset();
+    assert(limiter.getLastGainReductionDb() == 0.0f);
+    std::cout << "[PASS] testAutoReleaseAndLookahead\n";
+}
 } // namespace
 
 int main()
@@ -102,6 +141,7 @@ int main()
     testBrickwallCeiling();
     testLufsCalibration1kHzStereo();
     testLufsReset();
+    testAutoReleaseAndLookahead();
     std::cout << "All ApexLimiter DSP tests passed!\n";
     return 0;
 }

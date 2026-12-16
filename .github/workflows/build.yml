@@ -37,6 +37,6 @@ jobs:
       - name: Upload VST3 Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ApexLimiter-VST3-${{ runner.os }}
-          path: build/ApexLimiter_artefacts/Release/VST3/Apex Limiter.vst3
+          name: DonKeyLimiter-VST3-${{ runner.os }}
+          path: build/ApexLimiter_artefacts/Release/VST3/Don - Key Limiter.vst3
           if-no-files-found: error

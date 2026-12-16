@@ -1,4 +1,4 @@
-# Apex Limiter — True Peak Brickwall VST3 Limiter
+# Don - Key Limiter — True Peak Brickwall VST3 Limiter
 
 A mastering-grade **VST3** (and Standalone) True Peak Brickwall Limiter with **ITU-R BS.1770-4 / EBU R128 LUFS** metering and an **AUTO** 30-second loudness calibration mode for streaming & broadcast targets.
 
@@ -36,7 +36,7 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 The compiled VST3 plugin will be located at:
-`build/ApexLimiter_artefacts/Release/VST3/Apex Limiter.vst3`
+`build/ApexLimiter_artefacts/Release/VST3/Don - Key Limiter.vst3`
 
 ## Pre-built Binaries
 

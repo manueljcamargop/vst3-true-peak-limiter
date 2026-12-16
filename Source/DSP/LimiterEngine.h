@@ -46,7 +46,9 @@ public:
         }
 
         reset();
-        updateCoefficients();
+        updateLookaheadCoefficients();
+        updateReleaseCoefficients();
+        autoEnvCoeff_ = timeConstantToCoeff(150.0f, sampleRate_);
     }
 
     void reset()
@@ -60,7 +62,7 @@ public:
             dequeTail_[ch] = 0;
         }
         sampleCounter_ = 0;
-        crestFactorEnv_ = 1.0f;
+        crestFactorEnv_ = 0.0f;
         lastMaxGainReductionDb_ = 0.0f;
     }
 
@@ -76,14 +78,22 @@ public:
 
     void setLookaheadMs(float lookaheadMs) noexcept
     {
-        lookaheadMs_ = std::clamp(lookaheadMs, 0.5f, static_cast<float>(kMaxLookaheadMs));
-        updateCoefficients();
+        const float clamped = std::clamp(lookaheadMs, 0.5f, static_cast<float>(kMaxLookaheadMs));
+        if (std::abs(clamped - lookaheadMs_) > 1e-5f)
+        {
+            lookaheadMs_ = clamped;
+            updateLookaheadCoefficients();
+        }
     }
 
     void setReleaseMs(float releaseMs) noexcept
     {
-        releaseMs_ = std::clamp(releaseMs, 5.0f, 2000.0f);
-        updateCoefficients();
+        const float clamped = std::clamp(releaseMs, 5.0f, 2000.0f);
+        if (std::abs(clamped - releaseMs_) > 1e-5f)
+        {
+            releaseMs_ = clamped;
+            updateReleaseCoefficients();
+        }
     }
 
     void setAutoRelease(bool enabled) noexcept
@@ -117,6 +127,7 @@ public:
             return;
 
         float blockMaxGrLinear = 1.0f;
+        float releaseCoeff = baseReleaseCoeff_;
 
         for (std::size_t i = 0; i < numSamples; ++i)
         {
@@ -146,7 +157,6 @@ public:
             }
 
             // 3. Auto-release adaptation based on instantaneous gain reduction depth
-            float releaseCoeff = baseReleaseCoeff_;
             if (autoRelease_)
             {
                 const float minReq = (activeChannels == 2)
@@ -154,9 +164,16 @@ public:
                     : requiredGain[0];
                 const float grAmount = 1.0f - minReq; // 0..1
                 crestFactorEnv_ = crestFactorEnv_ * autoEnvCoeff_ + grAmount * (1.0f - autoEnvCoeff_);
-                // Deeper sustained limiting -> slower release; brief transients -> faster release
-                const float dynamicReleaseMs = releaseMs_ * (0.35f + 1.65f * std::clamp(crestFactorEnv_ * 2.5f, 0.0f, 1.0f));
-                releaseCoeff = timeConstantToCoeff(dynamicReleaseMs, sampleRate_);
+                if ((i & 15) == 0)
+                {
+                    // Deeper sustained limiting -> slower release; brief transients -> faster release
+                    const float dynamicReleaseMs = releaseMs_ * (0.35f + 1.65f * std::clamp(crestFactorEnv_ * 2.5f, 0.0f, 1.0f));
+                    releaseCoeff = timeConstantToCoeff(dynamicReleaseMs, sampleRate_);
+                }
+            }
+            else
+            {
+                releaseCoeff = baseReleaseCoeff_;
             }
 
             // 4. Smooth gain envelope (fast attack over lookahead, smooth release) and apply to delayed signal
@@ -170,7 +187,7 @@ public:
 
                 // Second smoothing stage for ultra-clean gain transitions
                 smoothGain_[ch] = gainEnvelope_[ch] + smoothCoeff_ * (smoothGain_[ch] - gainEnvelope_[ch]);
-                const float finalGain = std::min(smoothGain_[ch], target > 0.0f ? 1.0f : 1.0f);
+                const float finalGain = std::clamp(smoothGain_[ch], 0.0f, 1.0f);
 
                 float delayed = delayLines_[ch].readDelayed() * finalGain;
 
@@ -201,7 +218,7 @@ public:
     }
 
 private:
-    void updateCoefficients() noexcept
+    void updateLookaheadCoefficients() noexcept
     {
         lookaheadSamples_ = static_cast<std::size_t>(
             std::max(1.0, std::round(lookaheadMs_ * 0.001 * sampleRate_)));
@@ -209,12 +226,15 @@ private:
         for (std::size_t ch = 0; ch < kMaxChannels; ++ch)
             delayLines_[ch].setDelaySamples(lookaheadSamples_);
 
-        // Attack reaches ~99% within lookahead window
-        const double attackTimeMs = std::max(0.1, static_cast<double>(lookaheadMs_) * 0.25);
+        // Attack reaches >99% within lookahead window to avoid hard-clipping transients
+        const double attackTimeMs = std::max(0.08, static_cast<double>(lookaheadMs_) * 0.20);
         attackCoeff_ = timeConstantToCoeff(static_cast<float>(attackTimeMs), sampleRate_);
+        smoothCoeff_ = timeConstantToCoeff(std::max(0.03f, lookaheadMs_ * 0.08f), sampleRate_);
+    }
+
+    void updateReleaseCoefficients() noexcept
+    {
         baseReleaseCoeff_ = timeConstantToCoeff(releaseMs_, sampleRate_);
-        smoothCoeff_ = timeConstantToCoeff(std::max(0.05f, lookaheadMs_ * 0.15f), sampleRate_);
-        autoEnvCoeff_ = timeConstantToCoeff(150.0f, sampleRate_);
     }
 
     static inline float timeConstantToCoeff(float timeMs, double sampleRate) noexcept

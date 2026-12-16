@@ -41,6 +41,8 @@ public:
             std::max(1.0, std::round(sampleRate_ * (static_cast<double>(kSubBlockMs) * 0.001))));
 
         computeKWeightingCoefficients(sampleRate_);
+        for (std::size_t bin = 0; bin < kHistBins; ++bin)
+            binEnergyTable_[bin] = binToEnergy(bin);
         reset();
     }
 
@@ -271,7 +273,7 @@ private:
         {
             const std::uint64_t count = integratedHistogram_[bin];
             if (count > 0)
-                ungatedEnergySum += static_cast<double>(count) * binToEnergy(bin);
+                ungatedEnergySum += static_cast<double>(count) * binEnergyTable_[bin];
         }
 
         const double ungatedMean = ungatedEnergySum / static_cast<double>(integratedTotalBlocks_);
@@ -286,7 +288,7 @@ private:
             const std::uint64_t count = integratedHistogram_[bin];
             if (count > 0)
             {
-                gatedEnergySum += static_cast<double>(count) * binToEnergy(bin);
+                gatedEnergySum += static_cast<double>(count) * binEnergyTable_[bin];
                 gatedCount += count;
             }
         }
@@ -295,6 +297,10 @@ private:
         {
             const double gatedMean = gatedEnergySum / static_cast<double>(gatedCount);
             integratedLufs_ = static_cast<float>(std::max(-70.0, energyToLufs(gatedMean)));
+        }
+        else
+        {
+            integratedLufs_ = -70.0f;
         }
     }
 
@@ -311,7 +317,7 @@ private:
         {
             const std::uint64_t count = lraHistogram_[bin];
             if (count > 0)
-                ungatedEnergySum += static_cast<double>(count) * binToEnergy(bin);
+                ungatedEnergySum += static_cast<double>(count) * binEnergyTable_[bin];
         }
 
         const double ungatedMean = ungatedEnergySum / static_cast<double>(lraTotalBlocks_);
@@ -399,6 +405,8 @@ private:
 
     std::array<std::uint64_t, kHistBins> lraHistogram_ {};
     std::uint64_t lraTotalBlocks_ = 0;
+
+    std::array<double, kHistBins> binEnergyTable_ {};
 
     float momentaryLufs_ = -70.0f;
     float shortTermLufs_ = -70.0f;

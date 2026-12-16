@@ -16,12 +16,21 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(JUCE)
 
+juce_add_binary_data(ApexLimiterAssets
+    SOURCES
+        assets/don-key-audio-logo.png
+        assets/fonts/Montserrat-Bold.ttf
+        assets/fonts/Inter-Regular.ttf
+        assets/fonts/Inter-SemiBold.ttf
+)
+
 juce_add_plugin(ApexLimiter
-    COMPANY_NAME "ManuelCamargoAudio"
+    COMPANY_NAME "Don-Key Audio"
+    BUNDLE_ID "com.DonKeyAudio.DonKeyLimiter"
     PLUGIN_MANUFACTURER_CODE McAu
-    PLUGIN_CODE ApxL
+    PLUGIN_CODE DkLm
     FORMATS VST3 Standalone
-    PRODUCT_NAME "Apex Limiter"
+    PRODUCT_NAME "Don - Key Limiter"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
@@ -42,9 +51,8 @@ target_sources(ApexLimiter
         Source/DSP/LufsMeter.h
         Source/DSP/AutoPreset.h
         Source/UI/LookAndFeel.h
-        Source/UI/LevelMeter.h
-        Source/UI/LufsPanel.h
-        Source/UI/AutoPanel.h
+        Source/UI/MetersPanel.h
+        Source/UI/CreditsOverlay.h
 )
 
 target_compile_definitions(ApexLimiter
@@ -57,6 +65,7 @@ target_compile_definitions(ApexLimiter
 
 target_link_libraries(ApexLimiter
     PRIVATE
+        ApexLimiterAssets
         juce::juce_audio_utils
         juce::juce_dsp
     PUBLIC
