@@ -5,6 +5,7 @@ on:
     branches: [ main, master ]
   pull_request:
     branches: [ main, master ]
+  workflow_dispatch:
 
 jobs:
   build:
@@ -25,8 +26,20 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libfreetype6-dev libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libgl1-mesa-dev libfontconfig1-dev libxcomposite-dev
 
-      - name: Configure CMake
+      - name: Configure CMake (Linux)
+        if: runner.os == 'Linux'
         run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Configure CMake (Windows)
+        if: runner.os == 'Windows'
+        run: >
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_POLICY_DEFAULT_CMP0091=NEW
+          -DCMAKE_MSVC_RUNTIME_LIBRARY="MultiThreaded$<$<CONFIG:Debug>:Debug>"
+
+      - name: Configure CMake (macOS Universal)
+        if: runner.os == 'macOS'
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
 
       - name: Build VST3 and Tests
         run: cmake --build build --config Release --parallel
@@ -39,4 +52,44 @@ jobs:
         with:
           name: DonKeyLimiter-VST3-${{ runner.os }}
           path: build/ApexLimiter_artefacts/Release/VST3/Don - Key Limiter.vst3
+          if-no-files-found: error
+
+      - name: Upload Windows Standalone EXE Artifact
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DonKeyLimiter-Windows-Standalone-EXE
+          path: build/ApexLimiter_artefacts/Release/Standalone/
+          if-no-files-found: error
+
+      - name: Instalador .exe (Inno Setup)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          VERSION=$(sed -nE 's/^project\(ApexLimiter VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          if [ ! -f "$ISCC" ]; then choco install innosetup -y --no-progress; fi
+          "$ISCC" //Q "//DAppVersion=$VERSION" \
+            "//DSourceDir=$GITHUB_WORKSPACE\\build\\ApexLimiter_artefacts\\Release\\VST3" \
+            "//DOutputDir=$GITHUB_WORKSPACE\\dist" \
+            installer/ApexLimiter.iss
+
+      - name: Upload Windows Installer EXE Artifact
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DonKeyLimiter-Windows-x64-Instalador
+          path: dist/*.exe
+          if-no-files-found: error
+
+      - name: Build macOS .pkg Installer
+        if: runner.os == 'macOS'
+        run: bash installer/mac/make-mac-pkg.sh build
+
+      - name: Upload macOS .pkg Artifact
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DonKeyLimiter-macOS-Universal-PKG
+          path: dist/*.pkg
           if-no-files-found: error
