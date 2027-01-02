@@ -3,9 +3,13 @@ name: Build VST3 & Run DSP Tests
 on:
   push:
     branches: [ main, master ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main, master ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -74,6 +78,52 @@ jobs:
             "//DOutputDir=$GITHUB_WORKSPACE\\dist" \
             installer/ApexLimiter.iss
 
+      - name: Package Windows VST3 ZIP & SHA-256
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $cmake = Get-Content CMakeLists.txt -Raw
+          if ($cmake -match 'project\(ApexLimiter VERSION ([0-9.]+)') { $version = $Matches[1] } else { throw "No version found" }
+          New-Item -ItemType Directory -Force -Path release | Out-Null
+          $vst3Zip = "release/Don-Key-Limiter-$version-Windows-x64-VST3.zip"
+          Compress-Archive -Path "build/ApexLimiter_artefacts/Release/VST3/Don - Key Limiter.vst3" -DestinationPath $vst3Zip -Force
+          $hash = (Get-FileHash -Path $vst3Zip -Algorithm SHA256).Hash.ToLower()
+          "$hash  $(Split-Path -Leaf $vst3Zip)" | Set-Content -NoNewline "$vst3Zip.sha256"
+          Get-ChildItem dist -Filter "*.exe" | ForEach-Object {
+            $dst = Join-Path "release" $_.Name
+            Copy-Item $_.FullName $dst -Force
+            $eh = (Get-FileHash -Path $dst -Algorithm SHA256).Hash.ToLower()
+            "$eh  $($_.Name)" | Set-Content -NoNewline "$dst.sha256"
+          }
+          Get-ChildItem release
+
+      - name: Upload Windows Release Artifact
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DonKeyLimiter-Windows-Release
+          path: release/
+          if-no-files-found: error
+
+      - name: Package Linux VST3 tar.gz & SHA-256
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          VERSION=$(sed -nE 's/^project\(ApexLimiter VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          mkdir -p dist-linux
+          TAR_NAME="Don-Key-Limiter-${VERSION}-Linux-x64-VST3.tar.gz"
+          tar -czf "dist-linux/${TAR_NAME}" -C "build/ApexLimiter_artefacts/Release/VST3" "Don - Key Limiter.vst3"
+          (cd dist-linux && sha256sum "${TAR_NAME}" > "${TAR_NAME}.sha256")
+          ls -lh dist-linux/
+
+      - name: Upload Linux Release Artifact
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: DonKeyLimiter-Linux-Release
+          path: dist-linux/
+          if-no-files-found: error
+
       - name: Upload Windows Installer EXE Artifact
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@v4
@@ -93,3 +143,55 @@ jobs:
           name: DonKeyLimiter-macOS-Universal-PKG
           path: dist/*.pkg
           if-no-files-found: error
+
+  release:
+    if: always() && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Windows Release files
+        uses: actions/download-artifact@v4
+        with:
+          name: DonKeyLimiter-Windows-Release
+          path: release-files
+
+      - name: Publish GitHub Release (Windows x64)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-files/* --repo "${GITHUB_REPOSITORY}" --clobber
+          else
+            gh release create "$TAG" release-files/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "Don-Key Limiter ${TAG}" \
+              --generate-notes \
+              || gh release upload "$TAG" release-files/* --repo "${GITHUB_REPOSITORY}" --clobber
+          fi
+
+  release-linux:
+    if: always() && startsWith(github.ref, 'refs/tags/v')
+    needs: [build, release]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Linux Release files
+        uses: actions/download-artifact@v4
+        with:
+          name: DonKeyLimiter-Linux-Release
+          path: release-files
+
+      - name: Publish Linux assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-files/* --repo "${GITHUB_REPOSITORY}" --clobber
+          else
+            gh release create "$TAG" release-files/* \
+              --repo "${GITHUB_REPOSITORY}" \
+              --title "Don-Key Limiter ${TAG}" \
+              --generate-notes \
+              || gh release upload "$TAG" release-files/* --repo "${GITHUB_REPOSITORY}" --clobber
+          fi
